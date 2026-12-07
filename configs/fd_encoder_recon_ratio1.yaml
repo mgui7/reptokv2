@@ -1,0 +1,3 @@
+base_config: fd_encoder_recon.yaml
+reconstruction:
+  target_gradient_ratio: 1.0

@@ -1,0 +1,8 @@
+base_config: fd_encoder_common.yaml
+encoder_variant: reconstruction
+reconstruction:
+  kind: l1
+  lpips_weight: 0.1
+  recon_lambda: null  # calibrate once, then persist a fixed scalar
+  calibration_batches: 8
+  target_gradient_ratio: 0.25

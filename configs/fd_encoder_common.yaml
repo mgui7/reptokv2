@@ -1,0 +1,37 @@
+base_config: fd_imf_sim.yaml
+global_batch_size: 128
+fd_queue_fill_bsz: 16
+encoder_eval_count: 8
+sample_every: 1000
+save_every: 1000
+encoder_data:
+  target: ldm.dataloader.WebDataModuleFromConfig
+  params:
+    tar_base: /e/scratch/jureap52/datasets/imagenet_shards_raw_shuffled
+    batch_size: 16  # trainer replaces this with global_batch_size / world_size
+    val_batch_size: 8
+    num_workers: 4
+    val_num_workers: 0
+    multinode: true
+    remove_keys: [pickle, json, latent.npy]
+    train:
+      shards: 'imagenet_train_{000000..000146}.tar'
+      shuffle: 100
+      image_key: jpg
+      rename: {image: jpg, label: cls}
+      image_transforms:
+        - target: torchvision.transforms.RandomHorizontalFlip
+          params: {p: 0.5}
+        - target: torchvision.transforms.Resize
+          params: {size: 256, interpolation: 2, antialias: true}
+        - target: torchvision.transforms.RandomCrop
+          params: {size: 256}
+    validation:
+      shards: '/e/project1/jureap52/schb/data/imagenet256_latents_wds/val-shards/{000000..000033}.tar'
+      image_key: jpeg
+      rename: {image: jpeg, label: cls}
+      image_transforms:
+        - target: torchvision.transforms.Resize
+          params: {size: 256, interpolation: 2, antialias: true}
+        - target: torchvision.transforms.CenterCrop
+          params: {size: 256}

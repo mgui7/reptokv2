@@ -1,0 +1,5 @@
+# Optional experiment, not silently enabled for the uniform variant.
+# Its single FD history matches the mixture, not each component separately.
+base_config: fd_encoder_partial_uniform.yaml
+partial:
+  pure_noise_probability: 0.5

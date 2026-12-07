@@ -1,0 +1,5 @@
+# Explicit pure-uniform experiment; does not add a pure-noise atom or recon.
+base_config: fd_encoder_common.yaml
+encoder_variant: partial
+partial:
+  pure_noise_probability: 0.0

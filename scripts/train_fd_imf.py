@@ -19,6 +19,7 @@ import numpy as np
 import torch
 from torch import distributed as dist
 from omegaconf import OmegaConf
+from jutils import instantiate_from_config
 
 from ldm.official_fd import enable_upstream, UPSTREAM
 from ldm.fd_generation import JointIMFGenerator
@@ -109,7 +110,7 @@ def build_judges(cfg, paths):
     return judges
 
 
-def save(path, model, optimizer, ema, judges, cfg, step, world):
+def save(path, model, optimizer, ema, judges, cfg, step, world, encoder_training_state=None):
     states = [rng_state()]
     if dist.is_initialized():
         states = [None] * world
@@ -120,6 +121,8 @@ def save(path, model, optimizer, ema, judges, cfg, step, world):
                        fd_queue_states=save_fd_queue_states(judges), rng_states=states,
                        global_step=step, config=OmegaConf.to_container(cfg, resolve=True),
                        fd_upstream_commit=MANIFEST['commit'], format_version=1)
+        if encoder_training_state is not None:
+            payload['encoder_training_state'] = encoder_training_state
         temporary = path.with_suffix('.tmp')
         torch.save(payload, temporary)
         temporary.replace(path)
@@ -143,6 +146,18 @@ def sample_panel(model, path, seed, count, device):
         model.train(training)
 
 
+def evaluate_panels(model, out, cfg, step, device, validation_batch=None):
+    if validation_batch is None:
+        sample_panel(model, out / f'samples-{step:06d}.png', cfg.seed, cfg.sample_count, device)
+        return
+    from ldm.fd_encoder_data import encoder_diagnostics, save_encoder_panels
+    diagnostics, panels = encoder_diagnostics(model, validation_batch, cfg.seed)
+    with (out / 'encoder-eval.jsonl').open('a') as f:
+        f.write(json.dumps(dict(step=step, **diagnostics))+'\n')
+    save_encoder_panels(panels, out, step)
+    sample_panel(model, out / 'generation' / f'classes-{step:06d}.png', cfg.seed, cfg.sample_count, device)
+
+
 def train(cfg, paths):
     started = time.monotonic()
     if not cfg.output_dir:
@@ -158,6 +173,13 @@ def train(cfg, paths):
     if not cfg.resume and out.exists() and any(out.iterdir()):
         raise ValueError(f'Output directory is not empty: {out}; choose a new directory or resume.')
     seed_everything(cfg.seed + rank)
+    variant = cfg.get('encoder_variant')
+    model_class = JointIMFGenerator
+    if variant is not None:
+        if variant not in ('reconstruction', 'partial'):
+            raise ValueError('Unknown encoder_variant.')
+        from ldm.fd_encoder import EncoderJointIMF
+        model_class = EncoderJointIMF
     # Match the official main_fd.py numerical backend settings.
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.backends.cudnn.allow_tf32 = True
@@ -173,10 +195,10 @@ def train(cfg, paths):
                 raise ValueError(f'Resume configuration mismatch: {key}')
         if len(saved['rng_states']) != world:
             raise ValueError('Exact resume requires the original world size.')
-        model = JointIMFGenerator(**saved['hyper_parameters'])
+        model = model_class(**saved['hyper_parameters'])
         model.load_state_dict(saved['state_dict'], strict=True)
     else:
-        model = JointIMFGenerator.from_stage2_checkpoint(cfg.checkpoint, cfg.expected_step)
+        model = model_class.from_stage2_checkpoint(cfg.checkpoint, cfg.expected_step)
     model.to(device).train()
     # Official AdamW defaults: wd=0, betas=(.9,.95), eps=1e-8.
     optimizer = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad],
@@ -189,6 +211,20 @@ def train(cfg, paths):
     args.num_classes = model.num_classes
     args.input_channels, args.input_size = model.in_channels, model.input_size
     args.noise_scale, args.cfg, args.num_sampling_steps, args.compile = 1.0, 1.0, 1, False
+    training_path, stream, validation_batch = model, None, None
+    if variant is not None:
+        from ldm.fd_encoder_data import ImageBatchStream, encoder_diagnostics
+        data_cfg = OmegaConf.create(OmegaConf.to_container(cfg.encoder_data, resolve=True))
+        data_cfg.params.batch_size = args.batch_size
+        data = instantiate_from_config(data_cfg)
+        stream = ImageBatchStream(data.train_dataloader(), device)
+        # Separate held-out data; do not steal the training batch for evaluation.
+        validation_batch = ImageBatchStream(data.val_dataloader(), device).take(cfg.encoder_eval_count)
+        if variant == 'partial':
+            from ldm.fd_encoder import PartialTrainingPath
+            if cfg.partial.pure_noise_probability is None:
+                raise ValueError('Choose partial.pure_noise_probability explicitly.')
+            training_path = PartialTrainingPath(model, stream, cfg.partial.pure_noise_probability)
     step = 0
     if saved is not None:
         optimizer.load_state_dict(saved['optimizer'])
@@ -198,18 +234,44 @@ def train(cfg, paths):
         step = saved['global_step']
         restored_rng = saved['rng_states'][rank]
     else:
-        fill_all_queues(judges, model, args, tokenizer=None)
+        # Partial variant initializes history from the same s distribution used
+        # for training, rather than silently mixing pure-noise history into it.
+        fill_all_queues(judges, training_path, args, tokenizer=None)
     model.train()
     # This closure contains the official loss, backward, manual gradient AVG,
     # and post-backward EMA-statistics update. Never wrap it in DDP as well.
-    fd_step = get_fd_train_step(model, judges, dict(cfg=1.0, num_steps=1), args, tokenizer=None)
+    fd_step = get_fd_train_step(training_path, judges, dict(cfg=1.0, num_steps=1), args, tokenizer=None)
+    reconstruction_step = None
+    if variant == 'reconstruction':
+        from ldm.fd_encoder import ReconstructionStep, ReconstructionLoss
+        criterion = ReconstructionLoss(cfg.reconstruction.kind, cfg.reconstruction.lpips_weight).to(device)
+        reconstruction_step = ReconstructionStep(model, fd_step, stream, criterion, args.batch_size)
+        if saved is not None:
+            reconstruction_step.load_state_dict(saved['encoder_training_state'])
+        elif cfg.reconstruction.recon_lambda is not None:
+            reconstruction_step.recon_lambda = float(cfg.reconstruction.recon_lambda)
+            if cfg.reconstruction.get('fixed_lambda_source') is not None:
+                reconstruction_step.calibration_source = OmegaConf.to_container(
+                    cfg.reconstruction.fixed_lambda_source, resolve=True)
+            print(f'Using fixed reconstruction lambda: {reconstruction_step.recon_lambda:.9g}', flush=True)
+        else:
+            value = reconstruction_step.calibrate(judges, cfg.reconstruction.calibration_batches,
+                                                   cfg.reconstruction.target_gradient_ratio)
+            print(f'Fixed reconstruction lambda after initialization calibration: {value:.9g}', flush=True)
+        fd_step = reconstruction_step
     if saved is not None:
         restore_rng(restored_rng)
         del saved
+    if variant is not None:
+        print('Encoder data stream restarts on resume; optimizer, lambda, model/feature EMAs and '
+              'model RNG are restored, but WebDataset worker/shuffle cursor is not.', flush=True)
     if rank == 0:
         out.mkdir(parents=True, exist_ok=True)
         OmegaConf.save(cfg, out / 'config.yaml')
-        sample_panel(model, out / f'samples-{step:06d}.png', cfg.seed, cfg.sample_count, device)
+        if reconstruction_step is not None:
+            (out / 'reconstruction-calibration.json').write_text(
+                json.dumps(reconstruction_step.state_dict(), indent=2)+'\n')
+        evaluate_panels(model, out, cfg, step, device, validation_batch)
     if dist.is_initialized():
         dist.barrier()
     stop = False
@@ -223,6 +285,8 @@ def train(cfg, paths):
     while step < cfg.total_steps:
         lr = adjust_learning_rate(optimizer, step, args)
         loss, metrics = fd_step()
+        if variant == 'partial':
+            metrics.update(training_path.last_sampling_metrics)
         parameters = [p for p in model.parameters() if p.requires_grad]
         grad_norm = torch.nn.utils.clip_grad_norm_(parameters, cfg.grad_clip or float('inf'))
         finite = bool(torch.isfinite(grad_norm))
@@ -238,7 +302,7 @@ def train(cfg, paths):
             with (out / 'metrics.jsonl').open('a') as f:
                 f.write(json.dumps(values) + '\n')
         if rank == 0 and step % cfg.sample_every == 0:
-            sample_panel(model, out / f'samples-{step:06d}.png', cfg.seed, cfg.sample_count, device)
+            evaluate_panels(model, out, cfg, step, device, validation_batch)
         if cfg.get('max_time_seconds') and time.monotonic() - started >= cfg.max_time_seconds:
             stop = True
         flag = torch.tensor(int(stop), device=device)
@@ -246,7 +310,9 @@ def train(cfg, paths):
             dist.all_reduce(flag, op=dist.ReduceOp.MAX)
         stop = bool(flag.item())
         if step % cfg.save_every == 0 or step == cfg.total_steps or stop:
-            save(out / 'last.ckpt', model, optimizer, ema, judges, cfg, step, world)
+            state = (reconstruction_step.state_dict() if reconstruction_step is not None
+                     else {'variant': variant} if variant is not None else None)
+            save(out / 'last.ckpt', model, optimizer, ema, judges, cfg, step, world, state)
         if stop:
             break
     if dist.is_initialized():
