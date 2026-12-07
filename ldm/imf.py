@@ -13,7 +13,8 @@ from ldm.flow import FlowModel, pad_v_like_x
 
 class ImprovedMeanFlow(FlowModel):
     def __init__(self, net_cfg, fm_ratio=0.5, time_mean=0.4, time_std=1.0,
-                 uniform_fraction=0.0):
+                 uniform_fraction=0.0, adaptive_weighting=False,
+                 norm_p=1.0, norm_eps=0.01):
         super().__init__(net_cfg)
         if not 0 < fm_ratio < 1:
             raise ValueError('fm_ratio must be between 0 and 1.')
@@ -23,6 +24,9 @@ class ImprovedMeanFlow(FlowModel):
             raise ValueError('uniform_fraction must be in [0, 1].')
         self.fm_ratio = fm_ratio
         self.uniform_fraction = uniform_fraction
+        self.adaptive_weighting = adaptive_weighting
+        self.norm_p, self.norm_eps = norm_p, norm_eps
+        self.last_loss_metrics = {}
         # Paper uses -0.4 with 1=noise; reversing time changes this to +0.4.
         self.time_mean, self.time_std = time_mean, time_std
 
@@ -75,9 +79,20 @@ class ImprovedMeanFlow(FlowModel):
             )
         u = self(z, t, s, **cond_kwargs).float()
         prediction = u - pad_v_like_x(s - t, z) * derivative.detach()
-        # Plain mean squared error retains the baseline scale relative to cos
-        # loss. Adaptive weighting from the full iMF recipe is not enabled.
-        return (prediction - target_velocity.detach().float()).square().mean()
+        error = prediction - target_velocity.detach().float()
+        squared = error.square()
+        if self.adaptive_weighting:
+            # Official iMF/pMF: sum over features BEFORE per-example weighting.
+            # Detaching only the denominator preserves the weighted gradient.
+            per_sample = squared.flatten(1).sum(1)
+            loss = (per_sample / (per_sample.detach() + self.norm_eps).pow(self.norm_p)).mean()
+        else:
+            loss = squared.mean()
+        self.last_loss_metrics = {
+            'train/raw_mse': squared.detach().mean(),
+            'train/jvp_rms': derivative.detach().square().mean().sqrt(),
+        }
+        return loss
 
     @torch.no_grad()
     def generate(self, x, num_steps=1, reverse=False, return_intermediates=False,

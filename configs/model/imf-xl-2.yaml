@@ -1,6 +1,9 @@
 name: iMF-MMDiT-XL-2
 target: ldm.imf.ImprovedMeanFlow
 params:
+  adaptive_weighting: true
+  norm_p: 1.0
+  norm_eps: 0.01
   fm_ratio: 0.5
   time_mean: 0.4  # Reversed paper convention: here 0=noise, 1=data.
   time_std: 1.0

@@ -38,7 +38,9 @@ class RunLogger:
         self.file = None
         if enabled:
             self.file = open(Path(directory) / 'metrics.csv', 'a', newline='')
-            fields = ['step', 'batch_step', 'train/loss', 'train/cos_sim',
+            fields = ['step', 'batch_step', 'train/loss', 'train/raw_mse',
+                      'train/jvp_rms', 'train/grad_norm',
+                      'train/clip_scale', 'train/cos_sim',
                       'train/cos_sim_loss', 'lr-AdamW', 'val/fid', 'val/gfid', 'val/ssim',
                       'val/psnr', 'val/mse', 'val/n_metric_samples', 'val/loss']
             self.csv = csv.DictWriter(self.file, fieldnames=fields)
@@ -174,6 +176,9 @@ def main(cfg: DictConfig):
                 logger.log(values, step, batch_step)
                 if rank == 0:
                     message = f"Step {step}: flow={values['train/loss']:.6f}"
+                    if 'train/raw_mse' in values:
+                        message += f", raw_mse={values['train/raw_mse']:.4g}, jvp_rms={values['train/jvp_rms']:.4g}"
+                    message += f", grad_norm={values['train/grad_norm']:.4g}, clip_scale={values['train/clip_scale']:.4g}"
                     if 'train/cos_sim_loss' in values:
                         message += f", cosine={values['train/cos_sim_loss']:.6f}"
                     print(message, flush=True)

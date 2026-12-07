@@ -13,8 +13,10 @@ from ldm.imf import ImprovedMeanFlow
 
 class PixelMeanFlow(ImprovedMeanFlow):
     def __init__(self, net_cfg, fm_ratio=0.5, time_mean=-0.8, time_std=0.8,
-                 denominator_floor=0.05, uniform_fraction=0.0, noise_scale=1.0):
-        super().__init__(net_cfg, fm_ratio, time_mean, time_std)
+                 denominator_floor=0.05, uniform_fraction=0.0, noise_scale=1.0,
+                 adaptive_weighting=False, norm_p=1.0, norm_eps=0.01):
+        super().__init__(net_cfg, fm_ratio, time_mean, time_std,
+                         uniform_fraction, adaptive_weighting, norm_p, norm_eps)
         if not 0 < denominator_floor <= 1:
             raise ValueError('denominator_floor must be in (0, 1].')
         if not 0 <= uniform_fraction <= 1 or noise_scale <= 0:

@@ -101,6 +101,7 @@ class RepTok(nn.Module):
             update_ema(self.ema_model, self.model, self.ema_rate)
         return flow_loss + cosine_loss, {
             'train/loss': flow_loss.detach(),
+            **getattr(self.model, 'last_loss_metrics', {}),
             'train/cos_sim': similarity.mean().detach(),
             'train/cos_sim_loss': cosine_loss.detach(),
         }

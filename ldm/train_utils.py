@@ -75,10 +75,14 @@ def train_batch(module, batch, optimizer, scheduler, batch_idx, accumulation,
             optimizer.zero_grad(set_to_none=True)
         loss.backward()
     if step:
-        if clip_norm > 0:
-            torch.nn.utils.clip_grad_norm_(
-                [p for p in module.parameters() if p.requires_grad], clip_norm,
-            )
+        # Log the norm before clipping; retain the original clipping policy.
+        maximum = clip_norm if clip_norm > 0 else float('inf')
+        grad_norm = torch.nn.utils.clip_grad_norm_(
+            [p for p in module.parameters() if p.requires_grad], maximum,
+        )
+        metrics = dict(metrics)
+        metrics['train/grad_norm'] = grad_norm.detach()
+        metrics['train/clip_scale'] = (maximum / (grad_norm.detach() + 1e-6)).clamp(max=1.)
         optimizer.step()
     return metrics, step
 
