@@ -49,7 +49,7 @@ class PixelMeanFlow(ImprovedMeanFlow):
         z = self.compute_xt(x0, x1, t)
         return (x1 - z) / self.denominator(t, z)
 
-    def training_losses(self, x1, x0=None, **cond_kwargs):
+    def training_losses(self, x1, x0=None, return_denoised=False, **cond_kwargs):
         x1 = x1.float()
         x0 = (torch.randn_like(x1) * self.noise_scale if x0 is None else x0.float())
         t, s = self.sample_times(len(x1), x1.device)
@@ -57,7 +57,8 @@ class PixelMeanFlow(ImprovedMeanFlow):
         target = (x1 - z) / self.denominator(t, z)
         # Differentiate the complete x->u conversion, holding s/condition
         # fixed. Inherited iMF uses u(z,t,t) as its model-predicted tangent.
-        return self.interval_loss(z, target, t, s, **cond_kwargs)
+        return self.interval_loss(z, target, t, s,
+                                  return_denoised=return_denoised, **cond_kwargs)
 
     def validation_losses(self, x1, x0=None, **kwargs):
         x0 = torch.randn_like(x1) * self.noise_scale if x0 is None else x0

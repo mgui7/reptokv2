@@ -1,0 +1,10 @@
+defaults:
+  - imf_lpips_jupiter
+  - _self_
+
+name: recon-imf-scratch-lpips
+model:
+  params:
+    net_cfg:
+      params:
+        load_from_ckpt: null

@@ -47,14 +47,15 @@ class ImprovedMeanFlow(FlowModel):
         fm_mask = torch.rand(batch_size, device=device) < self.fm_ratio
         return t, torch.where(fm_mask, t, s)
 
-    def training_losses(self, x1, x0=None, **cond_kwargs):
+    def training_losses(self, x1, x0=None, return_denoised=False, **cond_kwargs):
         x1 = x1.float()
         x0 = torch.randn_like(x1) if x0 is None else x0.float()
         t, s = self.sample_times(len(x1), x1.device)
         z = self.compute_xt(x0, x1, t)
-        return self.interval_loss(z, x1 - x0, t, s, **cond_kwargs)
+        return self.interval_loss(z, x1 - x0, t, s,
+                                  return_denoised=return_denoised, **cond_kwargs)
 
-    def interval_loss(self, z, target_velocity, t, s, **cond_kwargs):
+    def interval_loss(self, z, target_velocity, t, s, return_denoised=False, **cond_kwargs):
         """Regress velocity with a detached, model-tangent JVP correction.
 
         Keep JVP in FP32 and outside the backward graph. Recompute u with
@@ -92,6 +93,10 @@ class ImprovedMeanFlow(FlowModel):
             'train/raw_mse': squared.detach().mean(),
             'train/jvp_rms': derivative.detach().square().mean().sqrt(),
         }
+        if return_denoised:
+            # Generalized denoised field, not the intermediate state at s.
+            # Reverse-time equivalent of pMF's x_hat = z_t - t*u.
+            return loss, z + pad_v_like_x(1 - t, z) * u, t
         return loss
 
     @torch.no_grad()

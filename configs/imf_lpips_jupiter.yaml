@@ -1,0 +1,16 @@
+defaults:
+  - imf_jupiter
+  - _self_
+
+name: recon-imf-lpips
+trainer_module:
+  params:
+    lpips_cfg:
+      target: ldm.perceptual.MeanFlowLPIPS
+      params:
+        weight: 0.4
+        max_noise: 0.8
+        crop_size: 224
+        chunk_size: 4
+        norm_eps: 0.01
+        norm_p: 1.0

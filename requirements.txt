@@ -13,6 +13,7 @@ einops
 tensorboard
 torchmetrics
 torch-fidelity
+lpips
 tqdm
 # Already present in jenv-video.sif; otherwise install this project utility:
 # pip install git+https://github.com/joh-schb/jutils.git

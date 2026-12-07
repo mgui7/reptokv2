@@ -21,7 +21,7 @@ class RepTok(nn.Module):
     def __init__(self, flow_cfg, tokenizer_cfg, first_stage_cfg=None,
                  lr=1e-4, weight_decay=0.0, ema_rate=0.9995,
                  lr_scheduler_cfg=None, dino_loss_weight=0.1,
-                 n_images_to_vis=16, sample_kwargs=None):
+                 n_images_to_vis=16, sample_kwargs=None, lpips_cfg=None):
         super().__init__()
         # Save before constructing the teacher: its frozen config must not mutate
         # the trainable tokenizer configuration stored in the checkpoint.
@@ -30,7 +30,7 @@ class RepTok(nn.Module):
             first_stage_cfg=first_stage_cfg, lr=lr, weight_decay=weight_decay,
             ema_rate=ema_rate, lr_scheduler_cfg=lr_scheduler_cfg,
             dino_loss_weight=dino_loss_weight, n_images_to_vis=n_images_to_vis,
-            sample_kwargs=sample_kwargs,
+            sample_kwargs=sample_kwargs, lpips_cfg=lpips_cfg,
         ))
         self.model = instantiate_from_config(flow_cfg)
         self.ema_rate = ema_rate
@@ -58,6 +58,7 @@ class RepTok(nn.Module):
         teacher_cfg['params']['trainable_layers'] = []
         self.frozen_dino = instantiate_from_config(teacher_cfg)
         freeze(self.frozen_dino)
+        self.perceptual = instantiate_from_config(lpips_cfg) if lpips_cfg is not None else None
 
     def export_codec_config(self):
         from ldm.codec import codec_config
@@ -81,6 +82,10 @@ class RepTok(nn.Module):
     def decode(self, latents):
         return self.first_stage.decode(latents) if self.first_stage is not None else latents
 
+    def decode_for_loss(self, latents):
+        from ldm.perceptual import differentiable_decode
+        return differentiable_decode(self.first_stage, latents)
+
     def forward(self, batch):
         images = batch['image']
         # Keep the eager encode call: the legacy dict.get evaluates it even when
@@ -95,13 +100,22 @@ class RepTok(nn.Module):
             teacher = torch.cat([teacher], dim=1)
         similarity = nn.functional.cosine_similarity(tokens['token'], teacher, dim=-1)
         cosine_loss = self.dino_loss_weight * (1 - similarity).mean()
-        flow_loss = self.model.training_losses(latents, concat_tokens=tokens['proj_token'])
+        perceptual_loss, perceptual_metrics = 0, {}
+        if self.perceptual is None:
+            flow_loss = self.model.training_losses(latents, concat_tokens=tokens['proj_token'])
+        else:
+            flow_loss, denoised, t = self.model.training_losses(
+                latents, concat_tokens=tokens['proj_token'], return_denoised=True)
+            perceptual_loss, perceptual_metrics = self.perceptual(
+                denoised, images, t,
+                decoder=self.decode_for_loss if self.first_stage is not None else None)
         if self.ema_model is not None:
             # Deliberately before backward/optimizer.step, as in training_step.
             update_ema(self.ema_model, self.model, self.ema_rate)
-        return flow_loss + cosine_loss, {
+        return flow_loss + cosine_loss + perceptual_loss, {
             'train/loss': flow_loss.detach(),
             **getattr(self.model, 'last_loss_metrics', {}),
+            **perceptual_metrics,
             'train/cos_sim': similarity.mean().detach(),
             'train/cos_sim_loss': cosine_loss.detach(),
         }

@@ -42,7 +42,8 @@ class RunLogger:
                       'train/jvp_rms', 'train/grad_norm',
                       'train/clip_scale', 'train/cos_sim',
                       'train/cos_sim_loss', 'lr-AdamW', 'val/fid', 'val/gfid', 'val/ssim',
-                      'val/psnr', 'val/mse', 'val/n_metric_samples', 'val/loss']
+                      'val/psnr', 'val/mse', 'val/n_metric_samples', 'val/loss',
+                      'train/lpips', 'train/lpips_loss', 'train/lpips_fraction']
             self.csv = csv.DictWriter(self.file, fieldnames=fields)
             if self.file.tell() == 0:
                 self.csv.writeheader()
@@ -178,6 +179,8 @@ def main(cfg: DictConfig):
                     message = f"Step {step}: flow={values['train/loss']:.6f}"
                     if 'train/raw_mse' in values:
                         message += f", raw_mse={values['train/raw_mse']:.4g}, jvp_rms={values['train/jvp_rms']:.4g}"
+                    if 'train/lpips' in values:
+                        message += f", lpips={values['train/lpips']:.4g}, lpips_loss={values['train/lpips_loss']:.4g}"
                     message += f", grad_norm={values['train/grad_norm']:.4g}, clip_scale={values['train/clip_scale']:.4g}"
                     if 'train/cos_sim_loss' in values:
                         message += f", cosine={values['train/cos_sim_loss']:.6f}"
