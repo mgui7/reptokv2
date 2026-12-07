@@ -1,0 +1,11 @@
+defaults:
+  - imf_jupiter
+  - _self_
+
+# Initialization-only control; keep pretrained frozen DINO and standard SD VAE.
+name: recon-imf-scratch
+model:
+  params:
+    net_cfg:
+      params:
+        load_from_ckpt: null

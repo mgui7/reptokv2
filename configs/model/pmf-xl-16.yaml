@@ -22,5 +22,7 @@ params:
       num_classes: 1000
       compile: false
       learn_sigma: false
-      load_from_ckpt: checkpoints/SiT-XL-2-256x256.pt
+      # A latent SiT trunk with fresh RGB adapters produced exploding JVPs.
+      # Keep the XL architecture, but initialize the pixel model from scratch.
+      load_from_ckpt: null
       null_class_cond: true

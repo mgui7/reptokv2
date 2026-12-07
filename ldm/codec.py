@@ -32,7 +32,7 @@ def codec_config(params, tokenizer=None):
             for key, value in node.items():
                 if key == 'compile':
                     node[key] = False
-                elif key in ('load_from_ckpt', 'encoder_path', 'decoder_path'):
+                elif key in ('load_from_ckpt', 'encoder_path', 'decoder_path', 'ckpt_path'):
                     node[key] = None
                 else:
                     clear_initializers(value)

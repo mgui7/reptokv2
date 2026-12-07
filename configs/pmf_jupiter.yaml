@@ -10,8 +10,3 @@ trainer_params:
 data:
   params:
     tar_base: /e/project1/jureap52/schb/data/imagenet256_latents_wds
-model:
-  params:
-    net_cfg:
-      params:
-        load_from_ckpt: /e/scratch/jureap52/fischer13/checkpoints/SiT-XL-2-256x256.pt

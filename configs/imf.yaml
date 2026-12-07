@@ -1,6 +1,7 @@
 defaults:
   - config
   - override model: imf-xl-2
+  - override autoencoder: sd_vae
   - _self_
 
 name: imnet256/ziptok/imf-xl-2/cls/cos-sim_0.1

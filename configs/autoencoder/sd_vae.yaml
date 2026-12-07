@@ -1,0 +1,8 @@
+name: SD-AutoencoderKL
+target: jutils.nn.kl_autoencoder.AutoencoderKL
+params:
+  ckpt_path: checkpoints/sd_ae.ckpt
+  embed_dim: 4
+  # The existing ImageNet shards contain SD latents scaled by 0.18215.
+  scale: 0.18215
+  shift: 0.0

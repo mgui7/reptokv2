@@ -20,5 +20,4 @@ model:
         load_from_ckpt: /e/scratch/jureap52/fischer13/checkpoints/SiT-XL-2-256x256.pt
 autoencoder:
   params:
-    encoder_path: /e/scratch/jureap52/fischer13/checkpoints/taesd_encoder.pth
-    decoder_path: /e/scratch/jureap52/fischer13/checkpoints/taesd_decoder.pth
+    ckpt_path: /e/scratch/jureap52/fischer13/checkpoints/sd_ae.ckpt

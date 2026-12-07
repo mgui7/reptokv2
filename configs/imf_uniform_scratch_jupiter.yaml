@@ -1,0 +1,10 @@
+defaults:
+  - imf_uniform_jupiter
+  - _self_
+
+name: recon-imf-uniform-scratch
+model:
+  params:
+    net_cfg:
+      params:
+        load_from_ckpt: null
