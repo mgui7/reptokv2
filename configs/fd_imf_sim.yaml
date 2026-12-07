@@ -1,0 +1,44 @@
+# FD-SIM settings from pinned upstream scripts/table_3_iMF.sh.
+# This is a separate post-training entry point: scripts/train_fd_imf.py.
+checkpoint: /e/scratch/lift-virg/gui2/reptok/mlp/gen-imf-20261202/logs/imnet256/gen/cls-projected/imf-mlp-mixer/2026-12-04/3156133/checkpoints/step100000.ckpt
+expected_step: 100000
+resume: null
+output_dir: null  # required; never overwrite an existing run without resume
+# mu/sigma arrays verified equal to the SHA256-pinned official release bundle.
+stats_dir: /e/home/jusers/gui2/jupiter/git_repo/FM/fd-ms/data/fid_stats
+seed: 2023
+global_batch_size: 1024
+total_steps: 125000
+warmup_steps: 6250
+lr: 1.0e-6
+min_lr: 0.0
+lr_sched: cosine
+beta1: 0.9
+beta2: 0.95
+weight_decay: 0.0
+grad_clip: 0.0
+queue_size: 50000
+fd_queue_fill_bsz: 64
+fd_fid_norm_eps: 0.01
+fd_ema_beta: 0.999
+fd_online_accum: false
+fd_eigvalsh: true
+fd_repr_models:
+  - vit_so400m_patch16_siglip_256.v2_webli
+  - vit_large_patch16_224.mae
+  - inception
+fd_repr_pool_types: [cls, cls, cls]
+fd_target_sizes: [224, 224, 256]
+fd_repr_weights: [1.0, 1.0, 1.0]
+fd_stats_files:
+  - vit_so400m_patch16_siglip_256_v2_webli_in256_t224_stats.npz
+  - vit_large_patch16_224_mae_in256_t224_stats.npz
+  - guided_diffusion_stats.npz
+ema_halflife_kimg: [250, 500, 1000, 2000]
+log_every: 20
+save_every: 6250
+sample_every: 6250
+sample_count: 16
+# The official FD training step has no outer autocast. Preserve FP32 model
+# forward/backward and official float64 moment/eigenvalue calculations.
+# Generator-specific adaptation: CFG=1, two 0->1 steps, independent noises.

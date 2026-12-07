@@ -1,0 +1,23 @@
+{
+  "repository": "https://github.com/Jiawei-Yang/FD-Loss",
+  "commit": "5c03b8112fec8b9432631e4ce053c0d918cc24bc",
+  "sha256": {
+    "LICENSE": "370e507dea4bfcc5d265e2c2276003e1f34649461feaccae385450178997e70a",
+    "main_fd.py": "ed7a9fc68ce03a0330b21dc23dde6a074686260c2f1b9933fd0fce55ee54b040",
+    "scripts/table_3_iMF.sh": "afe6c85e81e3d8b15558316d55ee4bafb2ca163585638c1a3839c2ad1a0a1e06",
+    "scripts/extract_paper_ref_stats.py": "858e08ffd76b86de9d00f7cb9d3ec88fb4db2d09220a23ebf4beb6b006980940",
+    "frechet_distance/losses.py": "f61a2fe9f33aa6d590401f874d4f85f197f8918728dfac017f9c26264d640ecb",
+    "frechet_distance/queue.py": "7eb73f0edbfe07258ebd6e19cf83cc6f34801ab7d2baa1a459f402b928993f23",
+    "frechet_distance/judges.py": "c11cb46cc38a02feb45a871e9dc10ca7fb5695a5733bb683144956932e2cec38",
+    "frechet_distance/repr_models.py": "61cfe922561cac3a95525c034fda3cfa3d54f928ad990a25a4a5da49ab9ec0b2",
+    "frechet_distance/metrics.py": "1f1904b19ff4d983b5c7e1befdcf95a56bfe230901b2295349a364ef21bf1bbd",
+    "utils/perception_util.py": "5902ba241756ae575fc3551255a4904f3287dbd61d28eeb27a4e4dba11ac4ead",
+    "utils/distributed_util.py": "7582b676686ed8dd7cc7c1daf02b7abbc447de454aea4059ce9911f5b412e42d",
+    "utils/runtime_util.py": "05f4d06e6deedea94190010a456c61c04b94c968cbd4277e2110b91a5ff144d3",
+    "utils/schedule_util.py": "211e97e1bc6f959e4dd836c1d3b70dfb1c90e38c0e6c6b129b2824edb3eccddd",
+    "utils/ema_util.py": "c2310c67126074bcb13c13fe8d2331ec94256ec11adbe3c6d6893efc4a9983a9"
+  },
+  "extracted": {
+    "train_step.py": "main_fd.py:get_fd_train_step (function unchanged; imports scoped)"
+  }
+}

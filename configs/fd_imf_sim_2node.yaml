@@ -1,0 +1,7 @@
+# Explicit launch overlay for configs/fd_imf_sim.yaml (merged before submission).
+global_batch_size: 128  # 2 nodes x 4 GH200/node x 16/GPU, requested by user
+fd_queue_fill_bsz: 16
+max_time_seconds: 39600
+log_every: 20
+save_every: 1000
+sample_every: 1000
