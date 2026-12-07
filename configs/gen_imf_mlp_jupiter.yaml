@@ -1,0 +1,12 @@
+defaults:
+  - gen_mlp_jupiter
+  - override model: token-imf-mlp
+  - _self_
+
+name: imnet256/gen/cls-projected/imf-mlp-mixer
+recon_checkpoint: /e/scratch/lift-virg/gui2/reptok/meanflow/imf-sdvae-20261126/imf/logs/recon/2026-12-01/3136193/checkpoints/interrupted.ckpt
+trainer_module:
+  params:
+    decoder_steps: 1
+    sample_kwargs:
+      num_steps: 1

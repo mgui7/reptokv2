@@ -64,8 +64,8 @@ class MLPMixer1D(nn.Module):
         if compile:
             self.mixer = torch.compile(self.mixer)
         self.pos_embed = nn.Parameter(torch.randn(1, n_channels, channels))
-        self.t_embedder = TimestepEmbedder(channels)
-        self.label_embedder = (LabelEmbedder(num_classes, channels, class_dropout_prob)
+        self.t_embedder = TimestepEmbedder(channels, compile=compile)
+        self.label_embedder = (LabelEmbedder(num_classes, channels, class_dropout_prob, compile=compile)
                                if num_classes > 0 else None)
 
     @property
@@ -73,7 +73,10 @@ class MLPMixer1D(nn.Module):
         # A property avoids registering duplicate checkpoint state keys.
         return self.label_embedder
 
-    def forward(self, x, t, concat_tokens=None, y=None):
+    def time_embedding(self, t, s=None):
+        return self.t_embedder(t)
+
+    def _forward(self, x, t, concat_tokens=None, y=None, s=None, force_drop_ids=None):
         if x.ndim != 3 or tuple(x.shape[1:]) != (self.n_channels, self.channels):
             raise ValueError(f'Expected B x {self.n_channels} x {self.channels} tokens.')
         if t.numel() == 1:
@@ -84,8 +87,8 @@ class MLPMixer1D(nn.Module):
         if self.label_embedder is not None:
             if y is None or y.shape != (len(x),):
                 raise ValueError('Expected one class label per sample.')
-            parts.append(self.label_embedder(y, self.training).unsqueeze(1))
-        parts.append(self.t_embedder(t).unsqueeze(1))
+            parts.append(self.label_embedder(y, self.training, force_drop_ids).unsqueeze(1))
+        parts.append(self.time_embedding(t, s).unsqueeze(1))
         xs = torch.cat(parts, dim=1)
         if self.n_extra_tokens:
             if concat_tokens is None or concat_tokens.shape != (len(x), self.n_extra_tokens, self.channels):
@@ -95,3 +98,28 @@ class MLPMixer1D(nn.Module):
             raise ValueError('This Mixer was configured without context tokens.')
         output = self.mixer(xs)
         return output[:, self.n_extra_tokens:self.n_extra_tokens + self.n_channels]
+
+    def forward(self, x, t, concat_tokens=None, y=None):
+        return self._forward(x, t, concat_tokens=concat_tokens, y=y)
+
+
+class ImprovedMeanFlowMixer(MLPMixer1D):
+    """The same Mixer backbone with an independent interval embedding."""
+
+    def __init__(self, **kwargs):
+        if kwargs.get('compile', False) or kwargs.get('dropout', 0.) != 0.:
+            raise ValueError('iMF JVP requires eager execution and deterministic Mixer blocks.')
+        super().__init__(**kwargs)
+        # Preserve the baseline initialization and the subsequent noise RNG.
+        with torch.random.fork_rng(devices=[]):
+            self.interval_embedder = TimestepEmbedder(self.channels, compile=False)
+        nn.init.zeros_(self.interval_embedder.mlp[-1].weight)
+        nn.init.zeros_(self.interval_embedder.mlp[-1].bias)
+
+    def time_embedding(self, t, s=None):
+        s = t if s is None else s.expand_as(t)
+        return self.t_embedder(t) + self.interval_embedder(s - t)
+
+    def forward(self, x, t, s=None, concat_tokens=None, y=None, force_drop_ids=None):
+        return self._forward(x, t, s=s, concat_tokens=concat_tokens, y=y,
+                             force_drop_ids=force_drop_ids)

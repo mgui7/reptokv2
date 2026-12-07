@@ -7,6 +7,7 @@ from jutils import instantiate_from_config, load_partial_from_config
 
 from ldm.codec import FrozenCodec, plain
 from ldm.flow import FlowModel
+from ldm.imf import ImprovedMeanFlow
 from ldm.metrics import un_normalize_ims
 from ldm.trainer import update_ema
 
@@ -23,6 +24,34 @@ class TokenFlow(FlowModel):
         labels = torch.cat([y, torch.full_like(y, self.net.y_embedder.num_classes)])
         conditional, unconditional = self.net(
             torch.cat([x, x]), torch.cat([t, t]), y=labels, **kwargs,
+        ).chunk(2)
+        return unconditional + cfg_scale * (conditional - unconditional)
+
+
+class TokenImprovedMeanFlow(ImprovedMeanFlow):
+    def interval_loss(self, z, target_velocity, t, s, return_denoised=False, **kwargs):
+        # All three evaluations must describe the SAME conditional vector field.
+        # Sampling dropout inside the network would corrupt the detached JVP.
+        if 'force_drop_ids' not in kwargs:
+            y = kwargs['y']
+            probability = self.net.y_embedder.dropout_prob if self.training else 0.
+            kwargs['force_drop_ids'] = torch.rand(y.shape, device=y.device) < probability
+        return super().interval_loss(z, target_velocity, t, s,
+                                     return_denoised=return_denoised, **kwargs)
+
+    def forward(self, x, t, s=None, cfg_scale=1.0, **kwargs):
+        if cfg_scale == 1.0:
+            return super().forward(x, t, s, **kwargs)
+        y = kwargs.pop('y')
+        if self.net.y_embedder.dropout_prob <= 0:
+            raise ValueError('CFG requires a trained unconditional class embedding.')
+        t = t.expand(len(x))
+        s = t if s is None else s.expand_as(t)
+        labels = torch.cat([y, torch.full_like(y, self.net.y_embedder.num_classes)])
+        kwargs.pop('force_drop_ids', None)
+        conditional, unconditional = self.net(
+            torch.cat([x, x]), torch.cat([t, t]), torch.cat([s, s]),
+            y=labels, force_drop_ids=torch.zeros_like(labels), **kwargs,
         ).chunk(2)
         return unconditional + cfg_scale * (conditional - unconditional)
 
@@ -90,7 +119,7 @@ class TokenGenerator(nn.Module):
         loss = self.model.training_losses(tokens, y=batch['label'].long())
         if self.ema_model is not None:
             update_ema(self.ema_model, self.model, self.ema_rate)
-        return loss, {'train/loss': loss.detach()}
+        return loss, {'train/loss': loss.detach(), **getattr(self.model, 'last_loss_metrics', {})}
 
     @torch.no_grad()
     def sample(self, labels, seed=0):

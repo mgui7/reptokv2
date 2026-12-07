@@ -32,7 +32,7 @@ class TimestepEmbedder(nn.Module):
     """
     Embeds scalar timesteps into vector representations.
     """
-    def __init__(self, hidden_size, frequency_embedding_size=256):
+    def __init__(self, hidden_size, frequency_embedding_size=256, compile=None):
         super().__init__()
         self.mlp = nn.Sequential(
             nn.Linear(frequency_embedding_size, hidden_size, bias=True),
@@ -41,7 +41,8 @@ class TimestepEmbedder(nn.Module):
         )
         self.frequency_embedding_size = frequency_embedding_size
 
-        if COMPILE: self.forward = compile_fn(self.forward)
+        if (COMPILE if compile is None else compile):
+            self.forward = compile_fn(self.forward)
 
     @staticmethod
     def timestep_embedding(t, dim, max_period=10000):
@@ -74,14 +75,15 @@ class LabelEmbedder(nn.Module):
     """
     Embeds class labels into vector representations. Also handles label dropout for classifier-free guidance.
     """
-    def __init__(self, num_classes, hidden_size, dropout_prob):
+    def __init__(self, num_classes, hidden_size, dropout_prob, compile=None):
         super().__init__()
         use_cfg_embedding = dropout_prob > 0
         self.embedding_table = nn.Embedding(num_classes + use_cfg_embedding, hidden_size)
         self.num_classes = num_classes
         self.dropout_prob = dropout_prob
 
-        if COMPILE: self.forward = compile_fn(self.forward)
+        if (COMPILE if compile is None else compile):
+            self.forward = compile_fn(self.forward)
 
     def token_drop(self, labels, force_drop_ids=None):
         """
